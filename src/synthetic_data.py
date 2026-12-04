@@ -1,6 +1,7 @@
 import pandas as pd
 import numpy as np
-from typing import Optional
+from typing import Optional, Tuple
+
 
 def generate_synthetic_ground_truth(
     base_step: int = 1, 
@@ -70,3 +71,180 @@ def generate_synthetic_ground_truth(
 
     df = pd.DataFrame(records)
     return df.sort_values(by=["step"]).reset_index(drop=True)
+
+
+def generate_fraudgraph_dataset(
+    num_background: int = 7500,
+    num_rings: int = 55,
+    num_smurf_chains: int = 45,
+    num_fanouts: int = 120,
+    random_seed: int = 42,
+) -> Tuple[pd.DataFrame, pd.DataFrame]:
+    rng = np.random.default_rng(random_seed)
+    start_ts = 1735689600
+    horizon_seconds = 14 * 86400
+
+    records = []
+    account_created = {}
+    account_device = {}
+
+    num_communities = 350
+    community_accounts = []
+    for c_idx in range(num_communities):
+        size = int(rng.integers(4, 10))
+        members = [f"USER_{c_idx}_{m}" for m in range(size)]
+        community_accounts.append(members)
+        for acc in members:
+            if rng.random() < 0.30:
+                age_days = float(rng.uniform(3, 90))
+            else:
+                age_days = float(rng.uniform(30, 730))
+            account_created[acc] = int(start_ts - age_days * 86400)
+            account_device[acc] = f"DEV_{acc}"
+
+    for _ in range(num_background):
+        comm = community_accounts[int(rng.integers(0, num_communities))]
+        src, dst = rng.choice(comm, size=2, replace=False)
+        ts = int(start_ts + rng.integers(0, horizon_seconds))
+        if rng.random() < 0.30:
+            amt = float(rng.uniform(12000.0, 65000.0))
+        else:
+            amt = float(np.clip(np.exp(rng.normal(7.9, 1.35)), 100.0, 95000.0))
+        records.append({
+            "timestamp": ts,
+            "sender_id": str(src),
+            "receiver_id": str(dst),
+            "amount": round(amt, 2),
+            "sender_device_id": account_device[str(src)],
+            "receiver_device_id": account_device[str(dst)],
+            "is_fraud": 0,
+            "ring_id": None,
+            "pattern_type": "NORMAL_P2P",
+        })
+
+    for fo_id in range(num_fanouts):
+        base_ts = int(start_ts + rng.integers(3600, horizon_seconds - 7200))
+        a = f"FANOUT_{fo_id}_A"
+        b = f"FANOUT_{fo_id}_B"
+        c = f"FANOUT_{fo_id}_C"
+        d = f"FANOUT_{fo_id}_D"
+        for acc in (a, b, c, d):
+            age_days = float(rng.uniform(45, 500))
+            account_created[acc] = int(base_ts - age_days * 86400)
+            account_device[acc] = f"DEV_{acc}"
+
+        base_amt = float(np.clip(np.exp(rng.normal(9.4, 0.75)), 5000.0, 65000.0))
+        splits = [
+            (a, b, base_amt, 0),
+            (a, c, round(base_amt * 0.5, 2), int(rng.integers(120, 1800))),
+            (b, c, round(base_amt * 0.48, 2), int(rng.integers(1800, 5400))),
+            (a, d, round(base_amt * 0.35, 2), int(rng.integers(600, 3600))),
+        ]
+        for src, dst, amt, offset in splits:
+            records.append({
+                "timestamp": base_ts + offset,
+                "sender_id": src,
+                "receiver_id": dst,
+                "amount": amt,
+                "sender_device_id": account_device[src],
+                "receiver_device_id": account_device[dst],
+                "is_fraud": 0,
+                "ring_id": None,
+                "pattern_type": "FANOUT_DAG",
+            })
+
+    for r_id in range(num_rings):
+        ring_size = int(rng.integers(3, 6))
+        nodes = [f"RING_{r_id}_NODE_{i}" for i in range(ring_size)]
+        base_ts = int(start_ts + rng.integers(3600, horizon_seconds - 7200))
+        shared_dev = f"DEV_RING_{r_id}_SHARED"
+        for idx, acc in enumerate(nodes):
+            if rng.random() < 0.50:
+                age_days = float(rng.uniform(2, 90))
+            else:
+                age_days = float(rng.uniform(90, 360))
+            account_created[acc] = int(base_ts - age_days * 86400)
+            account_device[acc] = shared_dev if idx < max(2, ring_size - 1) else f"DEV_{acc}"
+
+        if rng.random() < 0.45:
+            init_amt = float(rng.uniform(47000.0, 49900.0))
+        else:
+            init_amt = float(rng.uniform(4000.0, 45000.0))
+
+        curr_ts = base_ts
+        ring_name = f"RING_{r_id}"
+        for idx in range(ring_size):
+            src = nodes[idx]
+            dst = nodes[(idx + 1) % ring_size]
+            amt = round(init_amt * (0.97 ** idx), 2)
+            records.append({
+                "timestamp": curr_ts,
+                "sender_id": src,
+                "receiver_id": dst,
+                "amount": amt,
+                "sender_device_id": account_device[src],
+                "receiver_device_id": account_device[dst],
+                "is_fraud": 1,
+                "ring_id": ring_name,
+                "pattern_type": "CIRCULAR_RING",
+            })
+            curr_ts += int(rng.integers(20, 240))
+
+    for s_id in range(num_smurf_chains):
+        chain_len = int(rng.integers(3, 6))
+        nodes = [f"SMURF_{s_id}_NODE_{i}" for i in range(chain_len + 1)]
+        base_ts = int(start_ts + rng.integers(3600, horizon_seconds - 7200))
+        shared_dev = f"DEV_SMURF_{s_id}_SHARED"
+        for idx, acc in enumerate(nodes):
+            if rng.random() < 0.50:
+                age_days = float(rng.uniform(1, 80))
+            else:
+                age_days = float(rng.uniform(80, 320))
+            account_created[acc] = int(base_ts - age_days * 86400)
+            account_device[acc] = shared_dev if 1 <= idx <= chain_len - 1 else f"DEV_{acc}"
+
+        if rng.random() < 0.45:
+            init_amt = float(rng.uniform(47000.0, 49900.0))
+        else:
+            init_amt = float(rng.uniform(4500.0, 44000.0))
+
+        curr_ts = base_ts
+        ring_name = f"SMURF_{s_id}"
+        for idx in range(chain_len):
+            src = nodes[idx]
+            dst = nodes[idx + 1]
+            amt = round(init_amt * (0.98 ** idx), 2)
+            records.append({
+                "timestamp": curr_ts,
+                "sender_id": src,
+                "receiver_id": dst,
+                "amount": amt,
+                "sender_device_id": account_device[src],
+                "receiver_device_id": account_device[dst],
+                "is_fraud": 1,
+                "ring_id": ring_name,
+                "pattern_type": "SMURF_CHAIN",
+            })
+            curr_ts += int(rng.integers(15, 180))
+
+    tx_df = pd.DataFrame(records)
+    tx_df = tx_df.sort_values(by=["timestamp", "sender_id", "receiver_id"]).reset_index(drop=True)
+    tx_df["tx_id"] = [f"TX_{i:06d}" for i in range(len(tx_df))]
+    cols = [
+        "tx_id",
+        "timestamp",
+        "sender_id",
+        "receiver_id",
+        "amount",
+        "sender_device_id",
+        "receiver_device_id",
+        "is_fraud",
+        "ring_id",
+        "pattern_type",
+    ]
+    tx_df = tx_df[cols]
+
+    accounts_df = pd.DataFrame(
+        [{"account_id": acc_id, "created_at": created_at} for acc_id, created_at in sorted(account_created.items())]
+    )
+    return tx_df, accounts_df
