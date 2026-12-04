@@ -1,0 +1,131 @@
+{
+  "dataset": {
+    "total_rows": 8370,
+    "fraud_rows": 390,
+    "fraud_rate": 0.0466,
+    "distinct_rings": 100,
+    "splits": {
+      "train": 5035,
+      "val": 1661,
+      "test": 1674
+    },
+    "amount_overlap": {
+      "legit_min": 100.0,
+      "legit_median": 5908.67,
+      "legit_max": 95000.0,
+      "fraud_min": 4837.1,
+      "fraud_median": 43989.29,
+      "fraud_max": 49831.28
+    }
+  },
+  "ablation": [
+    {
+      "model": "E1: Baseline (LogReg + Tabular)",
+      "pr_auc": 0.5325,
+      "precision_at_100": 0.6,
+      "recall_at_1pct_fpr": 0.0836,
+      "case_ring_capture_rate": 0.8539,
+      "scoring_latency_ms": 1.94,
+      "threshold_used": 0.6387
+    },
+    {
+      "model": "E2: XGBoost (Tabular)",
+      "pr_auc": 0.4079,
+      "precision_at_100": 0.56,
+      "recall_at_1pct_fpr": 0.0807,
+      "case_ring_capture_rate": 0.1348,
+      "scoring_latency_ms": 2.98,
+      "threshold_used": 0.0294
+    },
+    {
+      "model": "E3: XGBoost (+ Velocity)",
+      "pr_auc": 0.9098,
+      "precision_at_100": 1.0,
+      "recall_at_1pct_fpr": 0.7522,
+      "case_ring_capture_rate": 1.0,
+      "scoring_latency_ms": 2.68,
+      "threshold_used": 0.0075
+    },
+    {
+      "model": "E4: Full FraudGraph (Calibrated XGB + Benford + Graph)",
+      "pr_auc": 0.9582,
+      "precision_at_100": 1.0,
+      "recall_at_1pct_fpr": 0.7781,
+      "case_ring_capture_rate": 1.0,
+      "scoring_latency_ms": 5.36,
+      "threshold_used": 0.0047
+    }
+  ],
+  "sample_alerts": [
+    {
+      "tx_id": "TX_007928",
+      "sender_id": "RING_30_NODE_1",
+      "receiver_id": "RING_30_NODE_2",
+      "amount": 35222.03,
+      "score": 0.9781,
+      "is_fraud": 1,
+      "pattern_type": "CIRCULAR_RING",
+      "reasons": [
+        "Sender 10m in volume = 36311.37 (+2.92 log-odds)",
+        "Receiver PageRank = 0.00 (+2.17 log-odds)",
+        "Time since last inflow (s) = 83.00 (+0.94 log-odds)"
+      ]
+    },
+    {
+      "tx_id": "TX_006296",
+      "sender_id": "SMURF_31_NODE_1",
+      "receiver_id": "SMURF_31_NODE_2",
+      "amount": 46716.33,
+      "score": 0.9781,
+      "is_fraud": 1,
+      "pattern_type": "SMURF_CHAIN",
+      "reasons": [
+        "Sender 10m in volume = 47669.73 (+2.55 log-odds)",
+        "Receiver PageRank = 0.00 (+2.17 log-odds)",
+        "Time since last inflow (s) = 143.00 (+0.85 log-odds)"
+      ]
+    },
+    {
+      "tx_id": "TX_003833",
+      "sender_id": "RING_29_NODE_2",
+      "receiver_id": "RING_29_NODE_0",
+      "amount": 37715.86,
+      "score": 0.9781,
+      "is_fraud": 1,
+      "pattern_type": "CIRCULAR_RING",
+      "reasons": [
+        "Sender 10m in volume = 38882.33 (+2.74 log-odds)",
+        "Receiver PageRank = 0.00 (+2.19 log-odds)",
+        "Time since last inflow (s) = 88.00 (+0.89 log-odds)"
+      ]
+    },
+    {
+      "tx_id": "TX_005120",
+      "sender_id": "SMURF_40_NODE_2",
+      "receiver_id": "SMURF_40_NODE_3",
+      "amount": 47178.87,
+      "score": 0.9781,
+      "is_fraud": 1,
+      "pattern_type": "SMURF_CHAIN",
+      "reasons": [
+        "Sender 10m in volume = 48141.71 (+2.46 log-odds)",
+        "Receiver PageRank = 0.00 (+2.18 log-odds)",
+        "Time since last inflow (s) = 83.00 (+0.82 log-odds)"
+      ]
+    },
+    {
+      "tx_id": "TX_006297",
+      "sender_id": "SMURF_31_NODE_2",
+      "receiver_id": "SMURF_31_NODE_3",
+      "amount": 45782.01,
+      "score": 0.9781,
+      "is_fraud": 1,
+      "pattern_type": "SMURF_CHAIN",
+      "reasons": [
+        "Sender 10m in volume = 46716.33 (+2.42 log-odds)",
+        "Receiver PageRank = 0.00 (+2.12 log-odds)",
+        "Time since last inflow (s) = 119.00 (+0.82 log-odds)"
+      ]
+    }
+  ]
+}
