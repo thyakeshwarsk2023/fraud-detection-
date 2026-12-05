@@ -99,6 +99,16 @@ def _has_directed_path_bounded(
     return 0
 
 
+def _component_pagerank(sub_g: nx.DiGraph) -> Dict[str, float]:
+    n = sub_g.number_of_nodes()
+    if n == 0 or sub_g.number_of_edges() == 0:
+        return {}
+    try:
+        return nx.pagerank(sub_g, alpha=0.85, max_iter=200, tol=1e-4)
+    except nx.PowerIterationFailedConvergence:
+        return {node: 1.0 / n for node in sub_g.nodes()}
+
+
 def _count_cycles_3_to_5(adj: Dict[str, Set[str]], comp_nodes: List[str]) -> int:
     if len(comp_nodes) < 3:
         return 0
@@ -131,7 +141,7 @@ def build_point_in_time_features(
     out_history: Dict[str, Deque[Tuple[int, float]]] = defaultdict(deque)
     in_history: Dict[str, Deque[Tuple[int, float]]] = defaultdict(deque)
     last_inflow_ts: Dict[str, int] = {}
-    hold_times: Dict[str, List[float]] = defaultdict(list)
+    hold_times: Dict[str, Deque[float]] = defaultdict(lambda: deque(maxlen=50))
 
     benford = BenfordTracker(min_samples=5)
     ring_detector = TwoStageRingDetector()
@@ -142,8 +152,6 @@ def build_point_in_time_features(
     device_accounts: Dict[str, Set[str]] = defaultdict(set)
 
     nx_graph = nx.DiGraph()
-    pagerank_cache: Dict[str, float] = {}
-    edges_since_pr = 0
 
     feature_rows: List[Dict[str, float]] = [{} for _ in range(len(df))]
 
@@ -156,10 +164,6 @@ def build_point_in_time_features(
         batch_end = idx + 1
         while batch_end < n and int(timestamps[batch_end]) == curr_ts:
             batch_end += 1
-
-        if edges_since_pr >= 250 and nx_graph.number_of_edges() > 0:
-            pagerank_cache = nx.pagerank(nx_graph, alpha=0.85, max_iter=50)
-            edges_since_pr = 0
 
         hour = (curr_ts % 86400) / 3600.0
         hour_rad = 2.0 * math.pi * (hour / 24.0)
@@ -195,7 +199,7 @@ def build_point_in_time_features(
                 time_since_in = float(min(86400, max(0, curr_ts - last_inflow_ts[sender])))
             else:
                 time_since_in = 86400.0
-            net_ret_1h = (s_in_v1h - s_out_v1h) / (s_in_v1h + 1e-6)
+            net_ret_1h = (s_in_v1h - s_out_v1h) / (s_in_v1h + s_out_v1h + 1e-6)
 
             bf = benford.score(sender, amount)
 
@@ -211,10 +215,15 @@ def build_point_in_time_features(
                 sccs = list(nx.strongly_connected_components(sub_g))
                 sender_scc = next((len(c) for c in sccs if sender in c), 1)
                 receiver_scc = next((len(c) for c in sccs if receiver in c), 1)
+                comp_pr = _component_pagerank(sub_g)
+                sender_pr = float(comp_pr.get(sender, 0.0))
+                receiver_pr = float(comp_pr.get(receiver, 0.0))
                 prior_cycles = _count_cycles_3_to_5(directed_set_adj, comp_nodes)
             else:
                 sender_scc = 1
                 receiver_scc = 1
+                sender_pr = 0.0
+                receiver_pr = 0.0
                 prior_cycles = 0
 
             if r_root is not None and r_root != s_root:
@@ -223,6 +232,8 @@ def build_point_in_time_features(
                     sub_r = nx_graph.subgraph(r_comp)
                     r_sccs = list(nx.strongly_connected_components(sub_r))
                     receiver_scc = next((len(c) for c in r_sccs if receiver in c), 1)
+                    r_pr = _component_pagerank(sub_r)
+                    receiver_pr = float(r_pr.get(receiver, 0.0))
 
             closes_cycle = _has_directed_path_bounded(directed_set_adj, receiver, sender, max_hops=4)
 
@@ -266,8 +277,8 @@ def build_point_in_time_features(
                 "receiver_out_degree": float(out_deg[receiver]),
                 "sender_unique_counterparties": float(len(undirected_neighbors[sender])),
                 "receiver_unique_counterparties": float(len(undirected_neighbors[receiver])),
-                "sender_pagerank": float(pagerank_cache.get(sender, 0.0)),
-                "receiver_pagerank": float(pagerank_cache.get(receiver, 0.0)),
+                "sender_pagerank": sender_pr,
+                "receiver_pagerank": receiver_pr,
                 "sender_scc_size": float(sender_scc),
                 "receiver_scc_size": float(receiver_scc),
                 "prior_cycle_count_3_5": float(prior_cycles),
@@ -300,7 +311,6 @@ def build_point_in_time_features(
                 out_deg[sender] += 1
                 in_deg[receiver] += 1
                 nx_graph.add_edge(sender, receiver)
-                edges_since_pr += 1
 
             undirected_neighbors[sender].add(receiver)
             undirected_neighbors[receiver].add(sender)
