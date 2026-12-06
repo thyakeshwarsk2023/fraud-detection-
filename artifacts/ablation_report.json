@@ -25,7 +25,10 @@
       "precision_at_100": 0.6,
       "recall_at_1pct_fpr": 0.0836,
       "case_ring_capture_rate": 0.8539,
-      "scoring_latency_ms": 1.12,
+      "inference_latency_ms": 1.18,
+      "feature_extraction_ms": 2734.01,
+      "shap_latency_ms": 0.0,
+      "end_to_end_latency_ms": 2735.19,
       "threshold_used": 0.6387
     },
     {
@@ -34,7 +37,10 @@
       "precision_at_100": 0.56,
       "recall_at_1pct_fpr": 0.0807,
       "case_ring_capture_rate": 0.1348,
-      "scoring_latency_ms": 2.52,
+      "inference_latency_ms": 2.87,
+      "feature_extraction_ms": 2734.01,
+      "shap_latency_ms": 0.0,
+      "end_to_end_latency_ms": 2736.88,
       "threshold_used": 0.0294
     },
     {
@@ -42,18 +48,24 @@
       "pr_auc": 0.9098,
       "precision_at_100": 1.0,
       "recall_at_1pct_fpr": 0.7522,
-      "case_ring_capture_rate": 1.0,
-      "scoring_latency_ms": 2.51,
-      "threshold_used": 0.0075
+      "case_ring_capture_rate": 0.9326,
+      "inference_latency_ms": 2.94,
+      "feature_extraction_ms": 2734.01,
+      "shap_latency_ms": 0.0,
+      "end_to_end_latency_ms": 2736.95,
+      "threshold_used": 0.9835
     },
     {
       "model": "E4: Full FraudGraph (Calibrated XGB + Benford + Graph)",
       "pr_auc": 0.9671,
       "precision_at_100": 1.0,
       "recall_at_1pct_fpr": 0.781,
-      "case_ring_capture_rate": 1.0,
-      "scoring_latency_ms": 3.83,
-      "threshold_used": 0.005
+      "case_ring_capture_rate": 0.9663,
+      "inference_latency_ms": 4.67,
+      "feature_extraction_ms": 2734.01,
+      "shap_latency_ms": 21.88,
+      "end_to_end_latency_ms": 2760.56,
+      "threshold_used": 0.0708
     }
   ],
   "sample_alerts": [

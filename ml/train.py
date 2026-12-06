@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import time
 from typing import Any, Dict
 import joblib
 import numpy as np
@@ -36,10 +37,13 @@ def run_training_pipeline(
     random_seed: int = 42,
 ) -> Dict[str, Any]:
     tx_df, acc_df = generate_fraudgraph_dataset(random_seed=random_seed)
+    t_feat_start = time.perf_counter()
     X_all = build_point_in_time_features(tx_df, acc_df)
+    total_feat_ms = (time.perf_counter() - t_feat_start) * 1000.0
     y_all = tx_df["is_fraud"].to_numpy(dtype=np.int64)
 
     train_idx, val_idx, test_idx = ring_grouped_chronological_split(tx_df)
+    test_feat_ms = total_feat_ms * (len(test_idx) / max(1, len(tx_df)))
 
     y_train = y_all[train_idx]
     y_val = y_all[val_idx]
@@ -62,6 +66,7 @@ def run_training_pipeline(
         X_all.iloc[test_idx][e1_cols],
         test_df,
         e1_thr,
+        feature_latency_ms=test_feat_ms,
     )
 
     e2_cols = TX_FEATURES
@@ -74,6 +79,7 @@ def run_training_pipeline(
         X_all.iloc[test_idx][e2_cols],
         test_df,
         e2_thr,
+        feature_latency_ms=test_feat_ms,
     )
 
     e3_cols = TX_FEATURES + VELOCITY_FEATURES
@@ -86,6 +92,7 @@ def run_training_pipeline(
         X_all.iloc[test_idx][e3_cols],
         test_df,
         e3_thr,
+        feature_latency_ms=test_feat_ms,
     )
 
     e4_cols = ALL_FEATURES
@@ -96,18 +103,23 @@ def run_training_pipeline(
 
     e4_val_probs = calibrated_e4.predict_proba(X_all.iloc[val_idx][e4_cols])[:, 1]
     e4_thr = find_optimal_threshold(y_val, e4_val_probs)
+
+    e4_test_probs = calibrated_e4.predict_proba(X_all.iloc[test_idx][e4_cols])[:, 1]
+    top_alert_positions = np.argsort(e4_test_probs)[::-1][:5]
+    top_alert_X = X_all.iloc[test_idx].iloc[top_alert_positions][e4_cols]
+    t_shap_start = time.perf_counter()
+    sample_reasons = explain_transactions(raw_xgb, top_alert_X, top_k=3)
+    shap_ms = (time.perf_counter() - t_shap_start) * 1000.0
+
     e4_metrics = evaluate_model(
         "E4: Full FraudGraph (Calibrated XGB + Benford + Graph)",
         lambda x: calibrated_e4.predict_proba(x)[:, 1],
         X_all.iloc[test_idx][e4_cols],
         test_df,
         e4_thr,
+        feature_latency_ms=test_feat_ms,
+        shap_latency_ms=shap_ms,
     )
-
-    e4_test_probs = calibrated_e4.predict_proba(X_all.iloc[test_idx][e4_cols])[:, 1]
-    top_alert_positions = np.argsort(e4_test_probs)[::-1][:5]
-    top_alert_X = X_all.iloc[test_idx].iloc[top_alert_positions][e4_cols]
-    sample_reasons = explain_transactions(raw_xgb, top_alert_X, top_k=3)
 
     sample_alerts = []
     for pos, reasons in zip(top_alert_positions, sample_reasons):
