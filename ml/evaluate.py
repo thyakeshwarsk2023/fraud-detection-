@@ -73,17 +73,36 @@ def ring_grouped_chronological_split(
     return train_arr, val_arr, test_arr
 
 
-def find_optimal_threshold(y_true: np.ndarray, y_prob: np.ndarray, max_fpr: float = 0.01) -> float:
-    fpr, tpr, thresholds = roc_curve(y_true, y_prob)
-    valid = np.where(fpr <= max_fpr)[0]
-    if len(valid) > 0:
-        best_i = valid[int(np.argmax(tpr[valid]))]
-        thr = float(thresholds[best_i])
-        if np.isfinite(thr):
-            return thr
+def find_optimal_threshold(
+    y_true: np.ndarray,
+    y_prob: np.ndarray,
+    max_fpr: float = 0.01,
+    min_precision: float = 0.85,
+) -> float:
     prec, rec, pr_thr = precision_recall_curve(y_true, y_prob)
-    f1 = (2 * prec[:-1] * rec[:-1]) / np.maximum(prec[:-1] + rec[:-1], 1e-9)
-    return float(pr_thr[int(np.argmax(f1))]) if len(pr_thr) > 0 else 0.5
+    if len(pr_thr) == 0:
+        return 0.5
+    p = prec[:-1]
+    r = rec[:-1]
+    f1 = (2.0 * p * r) / np.maximum(p + r, 1e-9)
+
+    neg_total = max(1, int(np.sum(y_true == 0)))
+    pos_total = max(1, int(np.sum(y_true == 1)))
+    tp = r * pos_total
+    fp = np.where(p > 0.0, tp * (1.0 - p) / np.maximum(p, 1e-9), neg_total)
+    fpr = fp / float(neg_total)
+
+    valid = np.where((p >= min_precision) & (fpr <= max_fpr))[0]
+    if len(valid) > 0:
+        best_i = valid[int(np.argmax(f1[valid]))]
+        return float(pr_thr[best_i])
+
+    valid_fpr = np.where(fpr <= max_fpr)[0]
+    if len(valid_fpr) > 0:
+        best_i = valid_fpr[int(np.argmax(f1[valid_fpr]))]
+        return float(pr_thr[best_i])
+
+    return float(pr_thr[int(np.argmax(f1))])
 
 
 def evaluate_model(
@@ -92,10 +111,12 @@ def evaluate_model(
     X_test: pd.DataFrame,
     test_df: pd.DataFrame,
     threshold: float,
+    feature_latency_ms: float = 0.0,
+    shap_latency_ms: float = 0.0,
 ) -> Dict[str, Any]:
     t0 = time.perf_counter()
     y_prob = predict_fn(X_test)
-    latency_ms = (time.perf_counter() - t0) * 1000.0
+    inference_ms = (time.perf_counter() - t0) * 1000.0
 
     y_true = test_df["is_fraud"].to_numpy(dtype=np.int64)
     pr_auc = float(average_precision_score(y_true, y_prob))
@@ -116,12 +137,17 @@ def evaluate_model(
     else:
         ring_capture_rate = 0.0
 
+    end_to_end_ms = feature_latency_ms + inference_ms + shap_latency_ms
+
     return {
         "model": name,
         "pr_auc": round(pr_auc, 4),
         "precision_at_100": round(precision_at_100, 4),
         "recall_at_1pct_fpr": round(recall_at_1pct_fpr, 4),
         "case_ring_capture_rate": round(ring_capture_rate, 4),
-        "scoring_latency_ms": round(latency_ms, 2),
+        "inference_latency_ms": round(inference_ms, 2),
+        "feature_extraction_ms": round(feature_latency_ms, 2),
+        "shap_latency_ms": round(shap_latency_ms, 2),
+        "end_to_end_latency_ms": round(end_to_end_ms, 2),
         "threshold_used": round(float(threshold), 4),
     }
