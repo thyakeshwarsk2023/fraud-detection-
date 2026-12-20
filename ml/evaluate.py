@@ -13,22 +13,24 @@ def ring_grouped_chronological_split(
     val_frac: float = 0.20,
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     dsu = UnionFind()
-    for _, row in df.iterrows():
-        s = str(row["sender_id"])
-        r = str(row["receiver_id"])
+    senders = df["sender_id"].astype(str).tolist()
+    receivers = df["receiver_id"].astype(str).tolist()
+    ring_ids = df["ring_id"].tolist()
+    timestamps = df["timestamp"].to_numpy()
+
+    for s, r, ring_id in zip(senders, receivers, ring_ids):
         dsu.union(s, r)
-        ring_id = row["ring_id"]
         if pd.notna(ring_id) and str(ring_id).strip() != "":
             dsu.union(s, f"__RING__{ring_id}")
 
     comp_indices: Dict[str, List[int]] = defaultdict(list)
-    for idx, row in df.iterrows():
-        root = dsu.find(str(row["sender_id"]))
-        comp_indices[root].append(int(idx))
+    for idx, s in enumerate(senders):
+        root = dsu.find(s)
+        comp_indices[root].append(idx)
 
     ordered_comps = sorted(
         comp_indices.values(),
-        key=lambda idxs: float(df.loc[idxs, "timestamp"].min()),
+        key=lambda idxs: float(timestamps[idxs].min()),
     )
 
     total_rows = len(df)

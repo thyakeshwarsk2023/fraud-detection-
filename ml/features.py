@@ -179,6 +179,11 @@ def build_point_in_time_features(
     feature_rows: List[Dict[str, float]] = [{} for _ in range(len(df))]
 
     timestamps = df["timestamp"].to_numpy()
+    senders = df["sender_id"].astype(str).tolist()
+    receivers = df["receiver_id"].astype(str).tolist()
+    amounts = df["amount"].astype(float).tolist()
+    s_devs = df["sender_device_id"].astype(str).tolist()
+    r_devs = df["receiver_device_id"].astype(str).tolist()
     n = len(df)
     idx = 0
 
@@ -194,12 +199,11 @@ def build_point_in_time_features(
         hour_cos = math.cos(hour_rad)
 
         for row_idx in range(idx, batch_end):
-            row = df.iloc[row_idx]
-            sender = str(row["sender_id"])
-            receiver = str(row["receiver_id"])
-            amount = float(row["amount"])
-            s_dev = str(row["sender_device_id"])
-            r_dev = str(row["receiver_device_id"])
+            sender = senders[row_idx]
+            receiver = receivers[row_idx]
+            amount = amounts[row_idx]
+            s_dev = s_devs[row_idx]
+            r_dev = r_devs[row_idx]
 
             _prune_window(out_history[sender], curr_ts - 86400)
             _prune_window(in_history[sender], curr_ts - 86400)
@@ -308,12 +312,11 @@ def build_point_in_time_features(
             }
 
         for row_idx in range(idx, batch_end):
-            row = df.iloc[row_idx]
-            sender = str(row["sender_id"])
-            receiver = str(row["receiver_id"])
-            amount = float(row["amount"])
-            s_dev = str(row["sender_device_id"])
-            r_dev = str(row["receiver_device_id"])
+            sender = senders[row_idx]
+            receiver = receivers[row_idx]
+            amount = amounts[row_idx]
+            s_dev = s_devs[row_idx]
+            r_dev = r_devs[row_idx]
 
             if sender in last_inflow_ts:
                 hold_s = float(max(0, curr_ts - last_inflow_ts[sender]))

@@ -25,10 +25,10 @@
       "precision_at_100": 0.6,
       "recall_at_1pct_fpr": 0.0836,
       "case_ring_capture_rate": 0.8539,
-      "inference_latency_ms": 1.18,
-      "feature_extraction_ms": 2734.01,
+      "inference_latency_ms": 1.53,
+      "feature_extraction_ms": 1054.44,
       "shap_latency_ms": 0.0,
-      "end_to_end_latency_ms": 2735.19,
+      "end_to_end_latency_ms": 1055.96,
       "threshold_used": 0.6387
     },
     {
@@ -37,10 +37,10 @@
       "precision_at_100": 0.56,
       "recall_at_1pct_fpr": 0.0807,
       "case_ring_capture_rate": 0.1348,
-      "inference_latency_ms": 2.87,
-      "feature_extraction_ms": 2734.01,
+      "inference_latency_ms": 3.59,
+      "feature_extraction_ms": 1054.44,
       "shap_latency_ms": 0.0,
-      "end_to_end_latency_ms": 2736.88,
+      "end_to_end_latency_ms": 1058.03,
       "threshold_used": 0.0294
     },
     {
@@ -49,10 +49,10 @@
       "precision_at_100": 1.0,
       "recall_at_1pct_fpr": 0.7522,
       "case_ring_capture_rate": 0.9326,
-      "inference_latency_ms": 2.94,
-      "feature_extraction_ms": 2734.01,
+      "inference_latency_ms": 4.56,
+      "feature_extraction_ms": 1054.44,
       "shap_latency_ms": 0.0,
-      "end_to_end_latency_ms": 2736.95,
+      "end_to_end_latency_ms": 1058.99,
       "threshold_used": 0.9835
     },
     {
@@ -61,10 +61,10 @@
       "precision_at_100": 1.0,
       "recall_at_1pct_fpr": 0.781,
       "case_ring_capture_rate": 0.9663,
-      "inference_latency_ms": 4.67,
-      "feature_extraction_ms": 2734.01,
-      "shap_latency_ms": 21.88,
-      "end_to_end_latency_ms": 2760.56,
+      "inference_latency_ms": 4.91,
+      "feature_extraction_ms": 1054.44,
+      "shap_latency_ms": 23.68,
+      "end_to_end_latency_ms": 1083.02,
       "threshold_used": 0.0708
     }
   ],
