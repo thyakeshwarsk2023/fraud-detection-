@@ -152,6 +152,29 @@ def build_point_in_time_features(
     device_accounts: Dict[str, Set[str]] = defaultdict(set)
 
     nx_graph = nx.DiGraph()
+    comp_members: Dict[str, Set[str]] = {}
+    comp_stats_cache: Dict[str, Tuple[Dict[str, int], Dict[str, float], int]] = {}
+
+    def _get_comp_stats(root: str) -> Tuple[Dict[str, int], Dict[str, float], int]:
+        cached = comp_stats_cache.get(root)
+        if cached is not None:
+            return cached
+        members = list(comp_members.get(root, ()))
+        if len(members) < 2:
+            res: Tuple[Dict[str, int], Dict[str, float], int] = ({}, {}, 0)
+            comp_stats_cache[root] = res
+            return res
+        sub_g = nx_graph.subgraph(members)
+        scc_sizes: Dict[str, int] = {}
+        for comp in nx.strongly_connected_components(sub_g):
+            c_len = len(comp)
+            for node in comp:
+                scc_sizes[node] = c_len
+        comp_pr = _component_pagerank(sub_g)
+        cycles = _count_cycles_3_to_5(directed_set_adj, members)
+        res = (scc_sizes, comp_pr, cycles)
+        comp_stats_cache[root] = res
+        return res
 
     feature_rows: List[Dict[str, float]] = [{} for _ in range(len(df))]
 
@@ -206,34 +229,31 @@ def build_point_in_time_features(
             s_root = ring_detector.dsu.find(sender) if sender in ring_detector.nodes else None
             r_root = ring_detector.dsu.find(receiver) if receiver in ring_detector.nodes else None
 
-            comp_nodes: List[str] = []
             if s_root is not None:
-                comp_nodes = [node for node in ring_detector.nodes if ring_detector.dsu.find(node) == s_root]
-
-            if len(comp_nodes) >= 2:
-                sub_g = nx_graph.subgraph(comp_nodes)
-                sccs = list(nx.strongly_connected_components(sub_g))
-                sender_scc = next((len(c) for c in sccs if sender in c), 1)
-                receiver_scc = next((len(c) for c in sccs if receiver in c), 1)
-                comp_pr = _component_pagerank(sub_g)
-                sender_pr = float(comp_pr.get(sender, 0.0))
-                receiver_pr = float(comp_pr.get(receiver, 0.0))
-                prior_cycles = _count_cycles_3_to_5(directed_set_adj, comp_nodes)
+                s_scc_map, s_pr_map, prior_cycles = _get_comp_stats(s_root)
+                sender_scc = s_scc_map.get(sender, 1)
+                sender_pr = float(s_pr_map.get(sender, 0.0))
+                if r_root == s_root:
+                    receiver_scc = s_scc_map.get(receiver, 1)
+                    receiver_pr = float(s_pr_map.get(receiver, 0.0))
+                elif r_root is not None:
+                    r_scc_map, r_pr_map, _ = _get_comp_stats(r_root)
+                    receiver_scc = r_scc_map.get(receiver, 1)
+                    receiver_pr = float(r_pr_map.get(receiver, 0.0))
+                else:
+                    receiver_scc = 1
+                    receiver_pr = 0.0
             else:
                 sender_scc = 1
-                receiver_scc = 1
                 sender_pr = 0.0
-                receiver_pr = 0.0
                 prior_cycles = 0
-
-            if r_root is not None and r_root != s_root:
-                r_comp = [node for node in ring_detector.nodes if ring_detector.dsu.find(node) == r_root]
-                if len(r_comp) >= 2:
-                    sub_r = nx_graph.subgraph(r_comp)
-                    r_sccs = list(nx.strongly_connected_components(sub_r))
-                    receiver_scc = next((len(c) for c in r_sccs if receiver in c), 1)
-                    r_pr = _component_pagerank(sub_r)
-                    receiver_pr = float(r_pr.get(receiver, 0.0))
+                if r_root is not None:
+                    r_scc_map, r_pr_map, _ = _get_comp_stats(r_root)
+                    receiver_scc = r_scc_map.get(receiver, 1)
+                    receiver_pr = float(r_pr_map.get(receiver, 0.0))
+                else:
+                    receiver_scc = 1
+                    receiver_pr = 0.0
 
             closes_cycle = _has_directed_path_bounded(directed_set_adj, receiver, sender, max_hops=4)
 
@@ -305,12 +325,29 @@ def build_point_in_time_features(
             last_inflow_ts[receiver] = curr_ts
 
             benford.update(sender, amount)
+            if sender not in ring_detector.nodes:
+                comp_members[sender] = {sender}
+            if receiver not in ring_detector.nodes:
+                comp_members[receiver] = {receiver}
+            r1 = ring_detector.dsu.find(sender)
+            r2 = ring_detector.dsu.find(receiver)
             ring_detector.add_edge(sender, receiver)
+            new_root = ring_detector.dsu.find(sender)
+            if r1 != r2:
+                merged = comp_members.pop(r1, {sender}) | comp_members.pop(r2, {receiver})
+                comp_members[new_root] = merged
+                comp_stats_cache.pop(r1, None)
+                comp_stats_cache.pop(r2, None)
+            elif new_root != r1:
+                comp_members[new_root] = comp_members.pop(r1, {sender})
+                comp_stats_cache.pop(r1, None)
+
             if receiver not in directed_set_adj[sender]:
                 directed_set_adj[sender].add(receiver)
                 out_deg[sender] += 1
                 in_deg[receiver] += 1
                 nx_graph.add_edge(sender, receiver)
+                comp_stats_cache.pop(new_root, None)
 
             undirected_neighbors[sender].add(receiver)
             undirected_neighbors[receiver].add(sender)
