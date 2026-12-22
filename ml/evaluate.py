@@ -28,32 +28,31 @@ def ring_grouped_chronological_split(
         root = dsu.find(s)
         comp_indices[root].append(idx)
 
-    ordered_comps = sorted(
-        comp_indices.values(),
-        key=lambda idxs: float(timestamps[idxs].min()),
-    )
-
-    total_rows = len(df)
-    train_target = int(total_rows * train_frac)
-    val_target = int(total_rows * (train_frac + val_frac))
+    t1 = float(np.quantile(timestamps, train_frac))
+    t2 = float(np.quantile(timestamps, train_frac + val_frac))
 
     train_idx: List[int] = []
     val_idx: List[int] = []
     test_idx: List[int] = []
-    running = 0
 
-    for comp in ordered_comps:
-        if running < train_target:
+    for comp in comp_indices.values():
+        comp_ts = timestamps[comp]
+        c_min = float(comp_ts.min())
+        c_max = float(comp_ts.max())
+        if c_max <= t1:
             train_idx.extend(comp)
-        elif running < val_target:
+        elif c_min > t1 and c_max <= t2:
             val_idx.extend(comp)
-        else:
+        elif c_min > t2:
             test_idx.extend(comp)
-        running += len(comp)
 
     train_arr = np.array(sorted(train_idx), dtype=np.int64)
     val_arr = np.array(sorted(val_idx), dtype=np.int64)
     test_arr = np.array(sorted(test_idx), dtype=np.int64)
+
+    assert len(train_arr) > 0 and len(val_arr) > 0 and len(test_arr) > 0, "Empty split after chronological purge"
+    assert float(timestamps[train_arr].max()) <= float(timestamps[val_arr].min()), "Train/Val timestamp overlap"
+    assert float(timestamps[val_arr].max()) <= float(timestamps[test_arr].min()), "Val/Test timestamp overlap"
 
     def _accounts_and_rings(indices: np.ndarray) -> Tuple[Set[str], Set[str]]:
         sub = df.iloc[indices]

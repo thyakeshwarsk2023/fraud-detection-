@@ -90,22 +90,28 @@ def generate_fraudgraph_dataset(
 
     num_communities = 350
     community_accounts = []
+    community_windows = []
     for c_idx in range(num_communities):
         size = int(rng.integers(4, 10))
         members = [f"USER_{c_idx}_{m}" for m in range(size)]
         community_accounts.append(members)
+        comm_span = int(rng.integers(86400, 3 * 86400))
+        comm_start = int(start_ts + rng.integers(0, horizon_seconds - comm_span))
+        community_windows.append((comm_start, comm_start + comm_span))
         for acc in members:
             if rng.random() < 0.30:
                 age_days = float(rng.uniform(3, 90))
             else:
                 age_days = float(rng.uniform(30, 730))
-            account_created[acc] = int(start_ts - age_days * 86400)
+            account_created[acc] = int(comm_start - age_days * 86400)
             account_device[acc] = f"DEV_{acc}"
 
     for _ in range(num_background):
-        comm = community_accounts[int(rng.integers(0, num_communities))]
+        c_idx = int(rng.integers(0, num_communities))
+        comm = community_accounts[c_idx]
+        w_start, w_end = community_windows[c_idx]
         src, dst = rng.choice(comm, size=2, replace=False)
-        ts = int(start_ts + rng.integers(0, horizon_seconds))
+        ts = int(rng.integers(w_start, w_end))
         if rng.random() < 0.30:
             amt = float(rng.uniform(12000.0, 65000.0))
         else:
