@@ -143,7 +143,7 @@ def build_point_in_time_features(
     last_inflow_ts: Dict[str, int] = {}
     hold_times: Dict[str, Deque[float]] = defaultdict(lambda: deque(maxlen=50))
 
-    benford = BenfordTracker(min_samples=5)
+    benford = BenfordTracker(min_samples=3)
     ring_detector = TwoStageRingDetector()
     directed_set_adj: Dict[str, Set[str]] = defaultdict(set)
     undirected_neighbors: Dict[str, Set[str]] = defaultdict(set)
@@ -228,10 +228,13 @@ def build_point_in_time_features(
                 time_since_in = 86400.0
             net_ret_1h = (s_in_v1h - s_out_v1h) / (s_in_v1h + s_out_v1h + 1e-6)
 
-            bf = benford.score(sender, amount)
-
             s_root = ring_detector.dsu.find(sender) if sender in ring_detector.nodes else None
             r_root = ring_detector.dsu.find(receiver) if receiver in ring_detector.nodes else None
+
+            if s_root is not None:
+                bf = benford.score_aggregate(comp_members[s_root], amount)
+            else:
+                bf = benford.score(sender, amount)
 
             if s_root is not None:
                 s_scc_map, s_pr_map, prior_cycles = _get_comp_stats(s_root)
