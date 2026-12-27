@@ -96,7 +96,7 @@ def run_training_pipeline(
     )
 
     e4_cols = ALL_FEATURES
-    raw_xgb = _make_xgb(spw)
+    raw_xgb = _make_xgb(1.0)
     raw_xgb.fit(X_all.iloc[train_idx][e4_cols], y_train)
     calibrated_e4 = CalibratedClassifierCV(FrozenEstimator(raw_xgb), method="sigmoid")
     calibrated_e4.fit(X_all.iloc[val_idx][e4_cols], y_val)
