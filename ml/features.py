@@ -1,6 +1,6 @@
 from collections import defaultdict, deque
 import math
-from typing import Deque, Dict, List, Set, Tuple
+from typing import Deque, Dict, List, Optional, Set, Tuple
 import networkx as nx
 import numpy as np
 import pandas as pd
@@ -130,51 +130,74 @@ def _count_cycles_3_to_5(adj: Dict[str, Set[str]], comp_nodes: List[str]) -> int
     return count
 
 
-def build_point_in_time_features(
-    transactions_df: pd.DataFrame, accounts_df: pd.DataFrame
-) -> pd.DataFrame:
-    df = transactions_df.sort_values(by=["timestamp", "tx_id"]).reset_index(drop=True)
-    created_map: Dict[str, int] = dict(
-        zip(accounts_df["account_id"].astype(str), accounts_df["created_at"].astype(int))
-    )
+class PointInTimeFeatureState:
+    def __init__(self) -> None:
+        self.created_map: Dict[str, int] = {}
+        self.out_history: Dict[str, Deque[Tuple[int, float]]] = defaultdict(deque)
+        self.in_history: Dict[str, Deque[Tuple[int, float]]] = defaultdict(deque)
+        self.last_inflow_ts: Dict[str, int] = {}
+        self.hold_times: Dict[str, Deque[float]] = defaultdict(lambda: deque(maxlen=50))
+        self.benford = BenfordTracker(min_samples=3)
+        self.ring_detector = TwoStageRingDetector()
+        self.directed_set_adj: Dict[str, Set[str]] = defaultdict(set)
+        self.undirected_neighbors: Dict[str, Set[str]] = defaultdict(set)
+        self.in_deg: Dict[str, int] = defaultdict(int)
+        self.out_deg: Dict[str, int] = defaultdict(int)
+        self.device_accounts: Dict[str, Set[str]] = defaultdict(set)
+        self.nx_graph = nx.DiGraph()
+        self.comp_members: Dict[str, Set[str]] = {}
+        self.comp_stats_cache: Dict[str, Tuple[Dict[str, int], Dict[str, float], int]] = {}
 
-    out_history: Dict[str, Deque[Tuple[int, float]]] = defaultdict(deque)
-    in_history: Dict[str, Deque[Tuple[int, float]]] = defaultdict(deque)
-    last_inflow_ts: Dict[str, int] = {}
-    hold_times: Dict[str, Deque[float]] = defaultdict(lambda: deque(maxlen=50))
-
-    benford = BenfordTracker(min_samples=3)
-    ring_detector = TwoStageRingDetector()
-    directed_set_adj: Dict[str, Set[str]] = defaultdict(set)
-    undirected_neighbors: Dict[str, Set[str]] = defaultdict(set)
-    in_deg: Dict[str, int] = defaultdict(int)
-    out_deg: Dict[str, int] = defaultdict(int)
-    device_accounts: Dict[str, Set[str]] = defaultdict(set)
-
-    nx_graph = nx.DiGraph()
-    comp_members: Dict[str, Set[str]] = {}
-    comp_stats_cache: Dict[str, Tuple[Dict[str, int], Dict[str, float], int]] = {}
-
-    def _get_comp_stats(root: str) -> Tuple[Dict[str, int], Dict[str, float], int]:
-        cached = comp_stats_cache.get(root)
+    def get_comp_stats(self, root: str) -> Tuple[Dict[str, int], Dict[str, float], int]:
+        cached = self.comp_stats_cache.get(root)
         if cached is not None:
             return cached
-        members = list(comp_members.get(root, ()))
+        members = list(self.comp_members.get(root, ()))
         if len(members) < 2:
             res: Tuple[Dict[str, int], Dict[str, float], int] = ({}, {}, 0)
-            comp_stats_cache[root] = res
+            self.comp_stats_cache[root] = res
             return res
-        sub_g = nx_graph.subgraph(members)
+        sub_g = self.nx_graph.subgraph(members)
         scc_sizes: Dict[str, int] = {}
         for comp in nx.strongly_connected_components(sub_g):
             c_len = len(comp)
             for node in comp:
                 scc_sizes[node] = c_len
         comp_pr = _component_pagerank(sub_g)
-        cycles = _count_cycles_3_to_5(directed_set_adj, members)
+        cycles = _count_cycles_3_to_5(self.directed_set_adj, members)
         res = (scc_sizes, comp_pr, cycles)
-        comp_stats_cache[root] = res
+        self.comp_stats_cache[root] = res
         return res
+
+
+def build_point_in_time_features(
+    transactions_df: pd.DataFrame,
+    accounts_df: Optional[pd.DataFrame] = None,
+    state: Optional[PointInTimeFeatureState] = None,
+) -> pd.DataFrame:
+    df = transactions_df.sort_values(by=["timestamp", "tx_id"]).reset_index(drop=True)
+    if state is None:
+        state = PointInTimeFeatureState()
+    if accounts_df is not None and len(accounts_df) > 0:
+        state.created_map.update(
+            zip(accounts_df["account_id"].astype(str), accounts_df["created_at"].astype(int))
+        )
+
+    created_map = state.created_map
+    out_history = state.out_history
+    in_history = state.in_history
+    last_inflow_ts = state.last_inflow_ts
+    hold_times = state.hold_times
+    benford = state.benford
+    ring_detector = state.ring_detector
+    directed_set_adj = state.directed_set_adj
+    undirected_neighbors = state.undirected_neighbors
+    in_deg = state.in_deg
+    out_deg = state.out_deg
+    device_accounts = state.device_accounts
+    nx_graph = state.nx_graph
+    comp_members = state.comp_members
+    comp_stats_cache = state.comp_stats_cache
 
     feature_rows: List[Dict[str, float]] = [{} for _ in range(len(df))]
 
@@ -237,14 +260,14 @@ def build_point_in_time_features(
                 bf = benford.score(sender, amount)
 
             if s_root is not None:
-                s_scc_map, s_pr_map, prior_cycles = _get_comp_stats(s_root)
+                s_scc_map, s_pr_map, prior_cycles = state.get_comp_stats(s_root)
                 sender_scc = s_scc_map.get(sender, 1)
                 sender_pr = float(s_pr_map.get(sender, 0.0))
                 if r_root == s_root:
                     receiver_scc = s_scc_map.get(receiver, 1)
                     receiver_pr = float(s_pr_map.get(receiver, 0.0))
                 elif r_root is not None:
-                    r_scc_map, r_pr_map, _ = _get_comp_stats(r_root)
+                    r_scc_map, r_pr_map, _ = state.get_comp_stats(r_root)
                     receiver_scc = r_scc_map.get(receiver, 1)
                     receiver_pr = float(r_pr_map.get(receiver, 0.0))
                 else:
@@ -255,7 +278,7 @@ def build_point_in_time_features(
                 sender_pr = 0.0
                 prior_cycles = 0
                 if r_root is not None:
-                    r_scc_map, r_pr_map, _ = _get_comp_stats(r_root)
+                    r_scc_map, r_pr_map, _ = state.get_comp_stats(r_root)
                     receiver_scc = r_scc_map.get(receiver, 1)
                     receiver_pr = float(r_pr_map.get(receiver, 0.0))
                 else:
