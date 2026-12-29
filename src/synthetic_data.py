@@ -162,7 +162,9 @@ def generate_fraudgraph_dataset(
     for r_id in range(num_rings):
         ring_size = int(rng.integers(3, 6))
         nodes = [f"RING_{r_id}_NODE_{i}" for i in range(ring_size)]
-        base_ts = int(start_ts + rng.integers(3600, horizon_seconds - 7200))
+        c_idx = int(rng.integers(0, num_communities))
+        w_start, w_end = community_windows[c_idx]
+        base_ts = int(rng.integers(w_start + 600, max(w_start + 1200, w_end - 3600)))
         shared_dev = f"DEV_RING_{r_id}_SHARED"
         for idx, acc in enumerate(nodes):
             if rng.random() < 0.50:
@@ -177,8 +179,22 @@ def generate_fraudgraph_dataset(
         else:
             init_amt = float(rng.uniform(4000.0, 45000.0))
 
+        victim, cashout = rng.choice(community_accounts[c_idx], size=2, replace=False)
+        records.append({
+            "timestamp": base_ts - int(rng.integers(30, 300)),
+            "sender_id": str(victim),
+            "receiver_id": nodes[0],
+            "amount": round(init_amt * 1.02, 2),
+            "sender_device_id": account_device[str(victim)],
+            "receiver_device_id": account_device[nodes[0]],
+            "is_fraud": 0,
+            "ring_id": None,
+            "pattern_type": "NORMAL_P2P",
+        })
+
         curr_ts = base_ts
         ring_name = f"RING_{r_id}"
+        amt = init_amt
         for idx in range(ring_size):
             src = nodes[idx]
             dst = nodes[(idx + 1) % ring_size]
@@ -196,10 +212,24 @@ def generate_fraudgraph_dataset(
             })
             curr_ts += int(rng.integers(20, 240))
 
+        records.append({
+            "timestamp": curr_ts + int(rng.integers(60, 400)),
+            "sender_id": nodes[0],
+            "receiver_id": str(cashout),
+            "amount": round(amt * 0.96, 2),
+            "sender_device_id": account_device[nodes[0]],
+            "receiver_device_id": account_device[str(cashout)],
+            "is_fraud": 0,
+            "ring_id": None,
+            "pattern_type": "NORMAL_P2P",
+        })
+
     for s_id in range(num_smurf_chains):
         chain_len = int(rng.integers(3, 6))
         nodes = [f"SMURF_{s_id}_NODE_{i}" for i in range(chain_len + 1)]
-        base_ts = int(start_ts + rng.integers(3600, horizon_seconds - 7200))
+        c_idx = int(rng.integers(0, num_communities))
+        w_start, w_end = community_windows[c_idx]
+        base_ts = int(rng.integers(w_start + 600, max(w_start + 1200, w_end - 3600)))
         shared_dev = f"DEV_SMURF_{s_id}_SHARED"
         for idx, acc in enumerate(nodes):
             if rng.random() < 0.50:
@@ -214,8 +244,22 @@ def generate_fraudgraph_dataset(
         else:
             init_amt = float(rng.uniform(4500.0, 44000.0))
 
+        victim, cashout = rng.choice(community_accounts[c_idx], size=2, replace=False)
+        records.append({
+            "timestamp": base_ts - int(rng.integers(30, 300)),
+            "sender_id": str(victim),
+            "receiver_id": nodes[0],
+            "amount": round(init_amt * 1.02, 2),
+            "sender_device_id": account_device[str(victim)],
+            "receiver_device_id": account_device[nodes[0]],
+            "is_fraud": 0,
+            "ring_id": None,
+            "pattern_type": "NORMAL_P2P",
+        })
+
         curr_ts = base_ts
         ring_name = f"SMURF_{s_id}"
+        amt = init_amt
         for idx in range(chain_len):
             src = nodes[idx]
             dst = nodes[idx + 1]
@@ -232,6 +276,18 @@ def generate_fraudgraph_dataset(
                 "pattern_type": "SMURF_CHAIN",
             })
             curr_ts += int(rng.integers(15, 180))
+
+        records.append({
+            "timestamp": curr_ts + int(rng.integers(60, 400)),
+            "sender_id": nodes[-1],
+            "receiver_id": str(cashout),
+            "amount": round(amt * 0.96, 2),
+            "sender_device_id": account_device[nodes[-1]],
+            "receiver_device_id": account_device[str(cashout)],
+            "is_fraud": 0,
+            "ring_id": None,
+            "pattern_type": "NORMAL_P2P",
+        })
 
     tx_df = pd.DataFrame(records)
     tx_df = tx_df.sort_values(by=["timestamp", "sender_id", "receiver_id"]).reset_index(drop=True)
